@@ -4,11 +4,11 @@ A Blender add-on for opening, saving, submitting, and reviewing classroom projec
 
 ## Install
 
-1. Make a ZIP containing the `classroom_addon` folder (not just its contents).
-2. In Blender, choose **Edit > Preferences > Add-ons > Install**, select the ZIP, and enable **Classroom Projects**. In Blender versions with the newer Extensions interface, use **Install from Disk**.
-3. Open the 3D Viewport sidebar with **N** and choose the **Classroom** tab. Enter the shared server folder and your name. The folder must be mounted and accessible from each computer.
+1. Download the appropriate ZIP: [Blender 4.2 and later](dist/classroom-extension.zip) or [Blender 3.6–4.1](dist/classroom-legacy-addon.zip). On GitHub, open the link and choose **Download raw file**. Do not unzip it.
+2. In Blender 4.2 or later, choose **Edit > Preferences > Get Extensions**, open the top-right menu and choose **Install from Disk**. For Blender 3.6–4.1, choose **Edit > Preferences > Add-ons > Install**. Select the ZIP and enable **Classroom Projects** if needed.
+3. Open the 3D Viewport sidebar with **N** and choose the **Classroom** tab. Browse to the shared folder and enter your name. The folder must already be mounted and accessible from each computer. Choose **Save Preferences** to keep these settings on that computer.
 
-The add-on targets Blender 3.6 and later. Settings are local to the Blender installation; use **Save Preferences** in Blender to retain them.
+Install the add-on on each computer; it is not installed by opening a template. Shared folder paths may differ between computers, so each user should choose the locally accessible path.
 
 ## Server setup
 
@@ -29,13 +29,9 @@ localserver/
 
 Each `Template` must contain exactly one `.blend` file. The add-on creates missing WIP and submission directories when needed. Pack resources into the template where possible, or keep external resources on the shared server using relative paths. All computers need read/write access appropriate to their users.
 
-Set or change the teacher code from a terminal on a trusted administrator's machine:
+Before giving students access, the teacher selects the shared folder in the Classroom sidebar, enters and confirms a teacher code under **First-time setup**, and chooses **Set Up Teacher Code**. This creates `.classroom-teacher.json` in the shared folder and unlocks teacher mode on that computer. It does not create the project folders or templates; create those using the file manager and save a starter `.blend` in each `Template` folder.
 
-```sh
-python3 classroom_addon/core.py --set-teacher-code /path/to/localserver
-```
-
-The command prompts for the code without displaying it and writes a salted password hash to `.classroom-teacher.json` in the server folder. Students need read access to that file for the add-on to check the code; only an administrator should have write access. Back up or rerun the command if the code is lost.
+The code is stored as a salted password hash, not in the template. Students need read access to the configuration file for the add-on to check the code; only an administrator should have write access to it and the shared folder root. Users need appropriate access to their project folders. An unlocked teacher can change the code in the sidebar by entering the current code. If it is lost, a trusted administrator can remove the configuration file and repeat first-time setup. Keep a backup of the configuration file.
 
 **Security:** The code only controls the add-on's teacher interface. It does not prevent students from reading, changing, or deleting files directly on the share, impersonating another name, or modifying the add-on. The hash can also be attacked offline by anyone who can read it. Use filesystem/network permissions and a strong code; this add-on is not an authentication or access-control system.
 
@@ -52,3 +48,7 @@ Choose **Submit Project** to save the current work into `Student Submissions` an
 Enter the teacher code in the sidebar and unlock teacher mode. Select a project and either **WIP** or **Submissions**, then select a file and choose **Open Selected File**. Opening replaces the current file in the same Blender window after confirmation. Teacher mode is local to the running Blender process and can be locked again.
 
 Only open files from trusted sources. The add-on disables automatic Python script execution and does not load the saved UI when opening a project.
+
+## Building packages
+
+After changing add-on files, run `python3 tools/build_packages.py` to regenerate the two ZIPs in `dist`. Teachers installing the prepared ZIPs do not need Python or a terminal.

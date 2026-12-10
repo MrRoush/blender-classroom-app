@@ -1,0 +1,12 @@
+schema_version = "1.0.0"
+id = "classroom_projects"
+version = "1.0.0"
+name = "Classroom Projects"
+tagline = "Open and submit projects on a classroom shared folder"
+maintainer = "Blender Classroom contributors"
+type = "add-on"
+blender_version_min = "4.2.0"
+license = ["SPDX:LicenseRef-Unspecified"]
+
+[permissions]
+files = "Read and save projects and teacher settings on a shared folder"
