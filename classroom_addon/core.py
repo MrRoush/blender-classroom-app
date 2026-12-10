@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import tempfile
 
 
@@ -82,13 +83,47 @@ def check_regular_target(path):
         raise ValueError(f"Not a regular file: {path}")
 
 
-def set_teacher_code(root, code):
+def copy_exclusive(source, target):
+    try:
+        destination = target.open("xb")
+    except FileExistsError as exc:
+        raise ValueError(f"File already exists: {target.name}") from exc
+    try:
+        with destination, source.open("rb") as file:
+            shutil.copyfileobj(file, destination)
+    except BaseException:
+        target.unlink()
+        raise
+
+
+def teacher_config(code):
     if not code:
         raise ValueError("Teacher code cannot be empty.")
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", code.encode("utf-8"), salt, ITERATIONS)
-    config = {"algorithm": "pbkdf2_sha256", "iterations": ITERATIONS,
-              "salt": salt.hex(), "digest": digest.hex()}
+    return {"algorithm": "pbkdf2_sha256", "iterations": ITERATIONS,
+            "salt": salt.hex(), "digest": digest.hex()}
+
+
+def initialize_teacher_code(root, code):
+    config = teacher_config(code)
+    target = root / CONFIG_NAME
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError as exc:
+        raise ValueError("Teacher code is already configured on this server.") from exc
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(config, file)
+            file.write("\n")
+        os.chmod(target, 0o644)
+    except BaseException:
+        target.unlink()
+        raise
+
+
+def set_teacher_code(root, code):
+    config = teacher_config(code)
     # Keep the hash readable according to the server's normal umask/ACL.
     fd, temporary = tempfile.mkstemp(prefix=".classroom-teacher-", dir=root)
     try:
