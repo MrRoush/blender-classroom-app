@@ -17,6 +17,7 @@ else:
     sys.path.insert(0, str(ROOT))
 addon = addon_utils.enable("classroom_addon", default_set=True)
 assert addon is not None
+assert bpy.app.timers.is_registered(addon.autosave_wip)
 
 with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
@@ -31,6 +32,10 @@ with tempfile.TemporaryDirectory() as directory:
     bpy.ops.wm.save_mainfile()
 
     prefs = bpy.context.preferences.addons["classroom_addon"].preferences
+    assert prefs.view == "STUDENT"
+    prefs.view = "TEACHER"
+    assert addon._view_save_error == ""
+    prefs.view = "STUDENT"
     prefs.server_folder = str(root)
     prefs.student = "Student"
     prefs.project = "Project"
@@ -45,6 +50,12 @@ with tempfile.TemporaryDirectory() as directory:
     assert work.exists()
     assert Path(bpy.path.abspath(bpy.data.images["texture.ppm"].filepath)).resolve() == texture
     bpy.context.scene.collection.objects.link(bpy.data.objects.new("Student work", None))
+    assert bpy.data.is_dirty
+    assert addon.autosave_wip() == 300.0
+    assert addon._autosave_error == ""
+    addon.open_blend(work)
+    assert addon._active_work_path is None
+    assert "Student work" in bpy.data.objects
     assert bpy.ops.classroom.save_wip() == {"FINISHED"}
     assert bpy.ops.classroom.submit() == {"FINISHED"}
     submission = root / "Project" / "Student Submissions" / "Student.blend"
@@ -62,4 +73,5 @@ with tempfile.TemporaryDirectory() as directory:
     assert bpy.ops.classroom.open_file() == {"FINISHED"}
 
 addon_utils.disable("classroom_addon", default_set=True)
+assert not bpy.app.timers.is_registered(addon.autosave_wip)
 print("Blender classroom integration passed")

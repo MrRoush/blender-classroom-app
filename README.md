@@ -6,9 +6,9 @@ A Blender add-on for opening, saving, submitting, and reviewing classroom projec
 
 1. Download the appropriate ZIP: [Blender 4.2 and later](dist/classroom-extension.zip) or [Blender 3.6–4.1](dist/classroom-legacy-addon.zip). On GitHub, open the link and choose **Download raw file**. Do not unzip it.
 2. In Blender 4.2 or later, choose **Edit > Preferences > Get Extensions**, open the top-right menu and choose **Install from Disk**. For Blender 3.6–4.1, choose **Edit > Preferences > Add-ons > Install**. Select the ZIP and enable **Classroom Projects** if needed.
-3. Open the 3D Viewport sidebar with **N** and choose the **Classroom** tab. Browse to the shared folder and enter your name. The folder must already be mounted and accessible from each computer. Choose **Save Preferences** to keep these settings on that computer.
+3. Open the 3D Viewport sidebar with **N** and choose the **Classroom** tab. Choose **Student** or **Teacher** at the top, then browse to the shared folder. Students also enter their name. The folder must already be mounted and accessible from each computer. Choose **Save Preferences** to keep these settings on that computer.
 
-Install the add-on on each computer; it is not installed by opening a template. Shared folder paths may differ between computers, so each user should choose the locally accessible path.
+Install the add-on on each computer; it is not installed by opening a template. Shared folder paths may differ between computers, so each user should choose the locally accessible path. The default view is Student. Changing the view saves Blender's preferences immediately, including other current preference settings, so the selected view remains after restarting Blender. Teacher view still requires the teacher code.
 
 ## Server setup
 
@@ -41,11 +41,15 @@ Enter your name, select a project, and choose **Open My Project**. If your WIP e
 
 Use **Save WIP** or Blender's normal save while working. The WIP is named after the student; use the same name on every computer. Names must contain only letters, numbers, spaces, hyphens, or underscores. Names are not authenticated, so teachers should assign distinct names.
 
+After **Open My Project**, the add-on also checks every five minutes and saves unsaved changes to that WIP on the shared folder. The timer may be delayed while Blender is busy. It only saves the WIP opened with **Open My Project**, not other files or submissions. An autosave failure is shown in the Classroom sidebar and retried at the next check; keep Blender open and restore access to the shared folder, or save a separate local copy if needed. After opening another file or restarting Blender, use **Open My Project** again to resume WIP autosaving.
+
+Autosave overwrites the current WIP and is not version history. Blender's separate recovery files can help after a crash, depending on Blender's recovery settings, but are not a replacement for server backups.
+
 Choose **Submit Project** to save the current work into `Student Submissions` and remove its WIP. Existing submissions are never overwritten by the add-on; a teacher must move or rename an existing submission before a student can submit again. After submission, Blender's current file is the submission, so further ordinary saves will modify that file. Open a project again to start a new WIP.
 
 ## Teacher workflow
 
-Enter the teacher code in the sidebar and unlock teacher mode. Select a project and either **WIP** or **Submissions**, then select a file and choose **Open Selected File**. Opening replaces the current file in the same Blender window after confirmation. Teacher mode is local to the running Blender process and can be locked again.
+Choose **Teacher** view, enter the teacher code in the sidebar, and unlock teacher mode. Select a project and either **WIP** or **Submissions**, then select a file and choose **Open Selected File**. Opening replaces the current file in the same Blender window after confirmation. The view selection persists, but the teacher unlock is local to the running Blender process and can be locked again.
 
 Only open files from trusted sources. The add-on disables automatic Python script execution and does not load the saved UI when opening a project.
 
