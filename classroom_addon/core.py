@@ -53,6 +53,10 @@ def submission_path(project, student):
     return project / "Student Submissions" / (student_name(student) + ".blend")
 
 
+def render_folder(project, student):
+    return project / "Renders" / student_name(student)
+
+
 def blend_files(folder):
     if not folder.exists():
         return []

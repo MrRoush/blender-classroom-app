@@ -21,13 +21,15 @@ localserver/
       starter.blend
     WIP/
     Student Submissions/
+    Renders/
   Project 2/
     Template/
     WIP/
     Student Submissions/
+    Renders/
 ```
 
-Each `Template` must contain exactly one `.blend` file. The add-on creates missing WIP and submission directories when needed. Pack resources into the template where possible, or keep external resources on the shared server using relative paths. All computers need read/write access appropriate to their users.
+Each `Template` must contain exactly one `.blend` file. The add-on creates missing WIP, submission, and render directories when needed. Pack resources into the template where possible, or keep external resources on the shared server using relative paths. All computers need read/write access appropriate to their users.
 
 Before giving students access, the teacher selects the shared folder in the Classroom sidebar, enters and confirms a teacher code under **First-time setup**, and chooses **Set Up Teacher Code**. This creates `.classroom-teacher.json` in the shared folder and unlocks teacher mode on that computer. It does not create the project folders or templates; create those using the file manager and save a starter `.blend` in each `Template` folder.
 
@@ -38,6 +40,8 @@ The code is stored as a salted password hash, not in the template. Students need
 ## Student workflow
 
 Enter your name, select a project, and choose **Open My Project**. If your WIP exists it opens; otherwise the template opens and a personal WIP file is created immediately, so normal Blender saves do not overwrite the template. Opening replaces the current file after confirmation.
+
+Opening your project sets the output path for each local scene to `Renders/<student name>/` in that project on the shared folder, including when reopening an existing WIP. Render Animation runs on your computer but writes its frames or video there in the format selected in Blender's Output Properties. The relative path also works after submission and when the share is mounted at a different location. Linked scenes are not changed. Blender's normal overwrite and file-format settings apply, so rename or move previous renders to keep them. If you change the output path in Blender, renders use your new path until you open the project again. Still images rendered with Render Image must be saved manually.
 
 Use **Save WIP** or Blender's normal save while working. The WIP is named after the student; use the same name on every computer. Names must contain only letters, numbers, spaces, hyphens, or underscores. Names are not authenticated, so teachers should assign distinct names.
 
