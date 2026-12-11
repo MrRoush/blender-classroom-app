@@ -14,6 +14,7 @@ import tempfile
 import zlib
 
 import bpy
+from bpy.app.handlers import persistent
 from bpy.props import EnumProperty, PointerProperty, StringProperty
 from bpy.types import AddonPreferences, Operator, Panel, PropertyGroup
 
@@ -22,6 +23,10 @@ from . import core
 
 _teacher_root = None
 _enum_cache = {}
+_active_work_path = None
+_autosave_error = ""
+_view_save_error = ""
+AUTOSAVE_INTERVAL = 300.0
 
 
 def enum_items(names):
@@ -111,9 +116,58 @@ def server_folder_changed(self, context):
     _teacher_root = None
 
 
+def view_changed(self, context):
+    global _view_save_error
+    try:
+        if "FINISHED" not in bpy.ops.wm.save_userpref():
+            raise RuntimeError("Blender could not save preferences.")
+        _view_save_error = ""
+    except RuntimeError as exc:
+        _view_save_error = f"Could not remember view: {exc}"
+
+
+def redraw_classroom():
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == "VIEW_3D":
+                area.tag_redraw()
+
+
+@persistent
+def clear_active_work(_):
+    global _active_work_path
+    _active_work_path = None
+
+
+def autosave_wip():
+    global _autosave_error
+    if _active_work_path is None or not bpy.data.filepath or not bpy.data.is_dirty:
+        return AUTOSAVE_INTERVAL
+    try:
+        if Path(bpy.data.filepath).resolve() != _active_work_path:
+            return AUTOSAVE_INTERVAL
+        core.check_regular_target(_active_work_path)
+        if not _active_work_path.is_file():
+            raise ValueError("The WIP file is unavailable on the shared folder.")
+        if "FINISHED" not in bpy.ops.wm.save_mainfile():
+            raise RuntimeError("Blender could not save the WIP.")
+        _autosave_error = ""
+    except (OSError, ValueError, RuntimeError) as exc:
+        _autosave_error = f"Autosave failed: {exc}"
+        print(_autosave_error)
+    redraw_classroom()
+    return AUTOSAVE_INTERVAL
+
+
 class ClassroomPreferences(AddonPreferences):
     bl_idname = __package__
 
+    view: EnumProperty(
+        name="View",
+        items=[("STUDENT", "Student", ""), ("TEACHER", "Teacher", "")],
+        default="STUDENT",
+        update=view_changed,
+    )
     server_folder: StringProperty(
         name="Shared Folder", subtype="DIR_PATH", update=server_folder_changed
     )
@@ -226,6 +280,7 @@ class CLASSROOM_OT_open_project(ClassroomOperator, Operator):
         return context.window_manager.invoke_confirm(self, event)
 
     def run(self, context):
+        global _active_work_path, _autosave_error
         folder = project(context)
         target = core.work_path(folder, preferences(context).student)
         core.ensure_folder(target.parent)
@@ -237,6 +292,8 @@ class CLASSROOM_OT_open_project(ClassroomOperator, Operator):
             open_blend(template)
             save_copy_exclusive(target)
             open_blend(target)
+        _active_work_path = target.resolve()
+        _autosave_error = ""
 
 
 class CLASSROOM_OT_save_wip(ClassroomOperator, Operator):
@@ -244,9 +301,11 @@ class CLASSROOM_OT_save_wip(ClassroomOperator, Operator):
     bl_label = "Save WIP"
 
     def run(self, context):
+        global _autosave_error
         current_work_path(context)
         if "FINISHED" not in bpy.ops.wm.save_mainfile():
             raise RuntimeError("Blender could not save the WIP.")
+        _autosave_error = ""
         self.report({"INFO"}, "WIP saved.")
 
 
@@ -259,6 +318,7 @@ class CLASSROOM_OT_submit(ClassroomOperator, Operator):
         return context.window_manager.invoke_confirm(self, event)
 
     def run(self, context):
+        global _active_work_path, _autosave_error
         work = current_work_path(context)
         target = core.submission_path(project(context), preferences(context).student)
         save_copy_exclusive(target)
@@ -269,6 +329,8 @@ class CLASSROOM_OT_submit(ClassroomOperator, Operator):
             raise RuntimeError(
                 f"Submission was saved, but opening it or removing the WIP failed: {exc}"
             ) from exc
+        _active_work_path = None
+        _autosave_error = ""
         self.report({"INFO"}, "Project submitted.")
 
 
@@ -301,8 +363,14 @@ class CLASSROOM_PT_panel(Panel):
         layout = self.layout
         prefs = preferences(context)
         session = context.window_manager.classroom_session
+        layout.prop(prefs, "view")
+        if _view_save_error:
+            layout.label(text=_view_save_error, icon="ERROR")
+        if _autosave_error:
+            layout.label(text=_autosave_error, icon="ERROR")
         layout.prop(prefs, "server_folder")
-        layout.prop(prefs, "student")
+        if prefs.view == "STUDENT":
+            layout.prop(prefs, "student")
         layout.operator("wm.save_userpref", text="Save Preferences")
         try:
             root = root_path(context)
@@ -312,9 +380,11 @@ class CLASSROOM_PT_panel(Panel):
             return
 
         layout.prop(prefs, "project")
-        layout.operator("classroom.open_project")
-        layout.operator("classroom.save_wip")
-        layout.operator("classroom.submit")
+        if prefs.view == "STUDENT":
+            layout.operator("classroom.open_project")
+            layout.operator("classroom.save_wip")
+            layout.operator("classroom.submit")
+            return
 
         box = layout.box()
         box.label(text="Teacher")
@@ -362,11 +432,19 @@ def register():
     for cls in classes:
         bpy.utils.register_class(cls)
     bpy.types.WindowManager.classroom_session = PointerProperty(type=ClassroomSession)
+    bpy.app.handlers.load_post.append(clear_active_work)
+    bpy.app.timers.register(autosave_wip, first_interval=AUTOSAVE_INTERVAL, persistent=True)
 
 
 def unregister():
-    global _teacher_root
+    global _teacher_root, _active_work_path, _autosave_error, _view_save_error
+    if bpy.app.timers.is_registered(autosave_wip):
+        bpy.app.timers.unregister(autosave_wip)
+    bpy.app.handlers.load_post.remove(clear_active_work)
     _teacher_root = None
+    _active_work_path = None
+    _autosave_error = ""
+    _view_save_error = ""
     del bpy.types.WindowManager.classroom_session
     for cls in reversed(classes):
         bpy.utils.unregister_class(cls)

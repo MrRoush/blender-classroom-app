@@ -22,7 +22,8 @@ def fake_blender():
     blender_types = types.ModuleType("bpy.types")
     for name in ("AddonPreferences", "Operator", "Panel", "PropertyGroup"):
         setattr(blender_types, name, type(name, (), {}))
-    bpy.data = types.SimpleNamespace(filepath="")
+    bpy.data = types.SimpleNamespace(filepath="", is_dirty=False)
+    bpy.context = types.SimpleNamespace(window_manager=types.SimpleNamespace(windows=[]))
 
     def open_mainfile(filepath, **kwargs):
         if not Path(filepath).is_file():
@@ -38,8 +39,15 @@ def fake_blender():
         open_mainfile=open_mainfile,
         save_as_mainfile=save_as_mainfile,
         save_mainfile=lambda: {"FINISHED"},
+        save_userpref=lambda: {"FINISHED"},
     ))
-    return {"bpy": bpy, "bpy.props": props, "bpy.types": blender_types}
+    app = types.ModuleType("bpy.app")
+    handlers = types.ModuleType("bpy.app.handlers")
+    handlers.persistent = lambda function: function
+    app.handlers = handlers
+    bpy.app = app
+    return {"bpy": bpy, "bpy.props": props, "bpy.types": blender_types,
+            "bpy.app": app, "bpy.app.handlers": handlers}
 
 
 class ClassroomTests(unittest.TestCase):
@@ -65,7 +73,7 @@ class ClassroomTests(unittest.TestCase):
         (template / "starter.blend").write_bytes(b"template")
         self.prefs = types.SimpleNamespace(
             server_folder=str(self.root), student="Student One", project="Project 1",
-            file_category="WIP", selected_file="Student One.blend",
+            file_category="WIP", selected_file="Student One.blend", view="STUDENT",
         )
         self.session = types.SimpleNamespace(code="", new_code="", confirm_code="")
         self.context = types.SimpleNamespace(
@@ -75,7 +83,11 @@ class ClassroomTests(unittest.TestCase):
             window_manager=types.SimpleNamespace(classroom_session=self.session),
         )
         self.addon._teacher_root = None
+        self.addon._active_work_path = None
+        self.addon._autosave_error = ""
+        self.addon._view_save_error = ""
         self.bpy.data.filepath = ""
+        self.bpy.data.is_dirty = False
 
     def operator(self, cls):
         operator = cls()
@@ -160,6 +172,91 @@ class ClassroomTests(unittest.TestCase):
         before = self.addon.enum_items(["Project 1", "Project 2"])
         after = self.addon.enum_items(["Earlier", "Project 1", "Project 2"])
         self.assertEqual([item[3] for item in before], [item[3] for item in after[1:]])
+
+    def test_view_change_saves_preferences_and_reports_failure(self):
+        with patch.object(self.bpy.ops.wm, "save_userpref", return_value={"FINISHED"}) as save:
+            self.addon.view_changed(self.prefs, self.context)
+            save.assert_called_once()
+            self.assertEqual(self.addon._view_save_error, "")
+        with patch.object(self.bpy.ops.wm, "save_userpref", return_value={"CANCELLED"}):
+            self.addon.view_changed(self.prefs, self.context)
+            self.assertIn("Could not remember view", self.addon._view_save_error)
+
+    def test_view_shows_only_its_own_commands(self):
+        class Layout:
+            def __init__(self):
+                self.operators = []
+                self.properties = []
+
+            def prop(self, obj, name, **kwargs):
+                self.properties.append(name)
+
+            def operator(self, name, **kwargs):
+                self.operators.append(name)
+
+            def label(self, **kwargs):
+                pass
+
+            def box(self):
+                return self
+
+            def separator(self):
+                pass
+
+        panel = self.addon.CLASSROOM_PT_panel()
+        panel.layout = Layout()
+        panel.draw(self.context)
+        self.assertEqual(panel.layout.properties[0], "view")
+        self.assertIn("classroom.submit", panel.layout.operators)
+        self.assertNotIn("classroom.unlock", panel.layout.operators)
+        self.prefs.view = "TEACHER"
+        self.core.initialize_teacher_code(self.root, "code")
+        panel.layout = Layout()
+        panel.draw(self.context)
+        self.assertIn("classroom.unlock", panel.layout.operators)
+        self.assertNotIn("classroom.submit", panel.layout.operators)
+
+    def test_autosave_only_saves_dirty_active_work(self):
+        self.operator(self.addon.CLASSROOM_OT_open_project).run(self.context)
+        work = Path(self.bpy.data.filepath)
+        with patch.object(self.bpy.ops.wm, "save_mainfile", return_value={"FINISHED"}) as save:
+            self.assertEqual(self.addon.autosave_wip(), 300.0)
+            save.assert_not_called()
+            self.bpy.data.is_dirty = True
+            self.bpy.data.filepath = str(self.folder / "Template" / "starter.blend")
+            self.addon.autosave_wip()
+            save.assert_not_called()
+            self.bpy.data.filepath = str(work)
+            self.addon.autosave_wip()
+            save.assert_called_once()
+            self.operator(self.addon.CLASSROOM_OT_submit).run(self.context)
+            self.addon.autosave_wip()
+            save.assert_called_once()
+
+    def test_autosave_reports_failure_and_retries(self):
+        self.operator(self.addon.CLASSROOM_OT_open_project).run(self.context)
+        work = Path(self.bpy.data.filepath)
+        self.bpy.data.is_dirty = True
+        with patch.object(self.bpy.ops.wm, "save_mainfile", return_value={"CANCELLED"}) as save:
+            self.addon.autosave_wip()
+            self.assertIn("Autosave failed", self.addon._autosave_error)
+            save.assert_called_once()
+            work.unlink()
+            self.addon.autosave_wip()
+            self.assertIn("unavailable", self.addon._autosave_error)
+            save.assert_called_once()
+        work.write_bytes(b"work")
+        with patch.object(self.bpy.ops.wm, "save_mainfile", return_value={"FINISHED"}):
+            self.addon.autosave_wip()
+            self.assertEqual(self.addon._autosave_error, "")
+
+    def test_opening_another_file_ends_autosave_session(self):
+        self.operator(self.addon.CLASSROOM_OT_open_project).run(self.context)
+        self.bpy.data.is_dirty = True
+        self.addon.clear_active_work(None)
+        with patch.object(self.bpy.ops.wm, "save_mainfile") as save:
+            self.addon.autosave_wip()
+            save.assert_not_called()
 
 
 if __name__ == "__main__":
