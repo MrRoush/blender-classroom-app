@@ -22,7 +22,7 @@ def fake_blender():
     blender_types = types.ModuleType("bpy.types")
     for name in ("AddonPreferences", "Operator", "Panel", "PropertyGroup"):
         setattr(blender_types, name, type(name, (), {}))
-    bpy.data = types.SimpleNamespace(filepath="", is_dirty=False)
+    bpy.data = types.SimpleNamespace(filepath="", is_dirty=False, scenes=[])
     bpy.context = types.SimpleNamespace(window_manager=types.SimpleNamespace(windows=[]))
 
     def open_mainfile(filepath, **kwargs):
@@ -88,6 +88,10 @@ class ClassroomTests(unittest.TestCase):
         self.addon._view_save_error = ""
         self.bpy.data.filepath = ""
         self.bpy.data.is_dirty = False
+        self.bpy.data.scenes = [
+            types.SimpleNamespace(library=None, render=types.SimpleNamespace(filepath="/tmp/")),
+            types.SimpleNamespace(library="linked", render=types.SimpleNamespace(filepath="/tmp/")),
+        ]
 
     def operator(self, cls):
         operator = cls()
@@ -159,6 +163,33 @@ class ClassroomTests(unittest.TestCase):
         self.prefs.student = "Another Student"
         with self.assertRaisesRegex(ValueError, "Open your project first"):
             self.operator(self.addon.CLASSROOM_OT_submit).run(self.context)
+
+    def test_open_project_sets_render_folder_for_local_scenes(self):
+        self.operator(self.addon.CLASSROOM_OT_open_project).run(self.context)
+        renders = self.folder / "Renders" / "Student One"
+        self.assertTrue(renders.is_dir())
+        local, linked = self.bpy.data.scenes
+        self.assertEqual(local.render.filepath, "//../Renders/Student One/")
+        self.assertEqual(linked.render.filepath, "/tmp/")
+        local.render.filepath = "/tmp/changed"
+        self.operator(self.addon.CLASSROOM_OT_open_project).run(self.context)
+        self.assertEqual(local.render.filepath, "//../Renders/Student One/")
+        self.prefs.student = "Student Two"
+        self.operator(self.addon.CLASSROOM_OT_open_project).run(self.context)
+        self.assertTrue((self.folder / "Renders" / "Student Two").is_dir())
+        self.assertEqual(local.render.filepath, "//../Renders/Student Two/")
+        self.assertTrue(renders.is_dir())
+
+    def test_open_project_rejects_symlink_render_folder(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        try:
+            (self.folder / "Renders").symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Directory symlinks are unavailable")
+        with self.assertRaisesRegex(ValueError, "Not a regular project folder"):
+            self.operator(self.addon.CLASSROOM_OT_open_project).run(self.context)
+        self.assertEqual(self.bpy.data.filepath, "")
 
     def test_teacher_file_requires_unlock(self):
         self.operator(self.addon.CLASSROOM_OT_open_project).run(self.context)

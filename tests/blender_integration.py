@@ -48,6 +48,22 @@ with tempfile.TemporaryDirectory() as directory:
     work = root / "Project" / "WIP" / "Student.blend"
     assert Path(bpy.data.filepath) == work
     assert work.exists()
+    renders = root / "Project" / "Renders" / "Student"
+    scene = bpy.context.scene
+    assert Path(bpy.path.abspath(scene.render.filepath)).resolve() == renders
+    camera = bpy.data.objects.new("Render camera", bpy.data.cameras.new("Render camera"))
+    scene.collection.objects.link(camera)
+    camera.location = (0, 0, 10)
+    scene.camera = camera
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = 1
+    scene.render.resolution_x = scene.render.resolution_y = 8
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.frame_start, scene.frame_end = 1, 2
+    assert bpy.ops.render.render(animation=True) == {"FINISHED"}
+    assert (renders / "0001.png").is_file()
+    assert (renders / "0002.png").is_file()
     assert Path(bpy.path.abspath(bpy.data.images["texture.ppm"].filepath)).resolve() == texture
     bpy.context.scene.collection.objects.link(bpy.data.objects.new("Student work", None))
     assert bpy.data.is_dirty
@@ -62,6 +78,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert submission.exists()
     assert not work.exists()
     assert Path(bpy.data.filepath) == submission
+    assert Path(bpy.path.abspath(bpy.context.scene.render.filepath)).resolve() == renders
     assert "Student work" in bpy.data.objects
     assert Path(bpy.path.abspath(bpy.data.images["texture.ppm"].filepath)).resolve() == texture
     assert bpy.ops.classroom.lock() == {"FINISHED"}

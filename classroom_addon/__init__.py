@@ -283,7 +283,10 @@ class CLASSROOM_OT_open_project(ClassroomOperator, Operator):
         global _active_work_path, _autosave_error
         folder = project(context)
         target = core.work_path(folder, preferences(context).student)
+        renders = core.render_folder(folder, preferences(context).student)
         core.ensure_folder(target.parent)
+        core.ensure_folder(renders.parent)
+        core.ensure_folder(renders)
         core.check_regular_target(target)
         if target.exists():
             open_blend(target)
@@ -292,6 +295,9 @@ class CLASSROOM_OT_open_project(ClassroomOperator, Operator):
             open_blend(template)
             save_copy_exclusive(target)
             open_blend(target)
+        for scene in bpy.data.scenes:
+            if scene.library is None:
+                scene.render.filepath = f"//../Renders/{renders.name}/"
         _active_work_path = target.resolve()
         _autosave_error = ""
 
